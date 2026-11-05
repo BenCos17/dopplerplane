@@ -1,0 +1,164 @@
+package com.jarvisdiscordbot.dopplerplane.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.jarvisdiscordbot.dopplerplane.ui.components.AircraftMatchList
+import com.jarvisdiscordbot.dopplerplane.ui.components.ConfigPanel
+import com.jarvisdiscordbot.dopplerplane.ui.components.LocationResultCard
+import com.jarvisdiscordbot.dopplerplane.ui.components.SpectrogramView
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            MaterialTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    MainScreen(viewModel = viewModel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MainScreen(viewModel: MainViewModel) {
+    val uiState by viewModel.uiState.collectAsState()
+    val spectrogramFrame by viewModel.spectrogramFrame.collectAsState()
+    val observedSamples by viewModel.observedSamples.collectAsState()
+
+    val context = LocalContext.current
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            viewModel.toggleAudioRecording()
+        } else {
+            Toast.makeText(context, "Microphone permission is required to listen for engine audio.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "DOPPLERPLANE",
+            style = MaterialTheme.typography.headlineMedium
+        )
+        Text(
+            text = "Acoustic Aircraft Doppler Geolocation",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Location Solver Result Card
+        LocationResultCard(result = uiState.solverResult)
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Spectrogram and Pitch Tracker
+        SpectrogramView(
+            frame = spectrogramFrame,
+            observedSamples = observedSamples
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Audio Recording Controls
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = {
+                    val hasPerm = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                    if (hasPerm) {
+                        viewModel.toggleAudioRecording()
+                    } else {
+                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (uiState.isRecordingAudio) Color(0xFFC62828) else Color(0xFF2E7D32)
+                )
+            ) {
+                Text(if (uiState.isRecordingAudio) "Stop Recording" else "Start Mic Recording")
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            OutlinedButton(
+                onClick = { viewModel.clearAudioHistory() },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Clear History (${observedSamples.size})")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Docker Server & Endpoint Configuration Panel
+        ConfigPanel(
+            uiState = uiState,
+            onServerUrlChange = { viewModel.updateServerUrl(it) },
+            onSeedLatChange = { viewModel.updateSeedLat(it) },
+            onSeedLonChange = { viewModel.updateSeedLon(it) },
+            onRadiusChange = { viewModel.updateSearchRadiusNm(it) },
+            onFetchAdsbClick = { viewModel.fetchAdsbOnce() },
+            onTogglePollingClick = { viewModel.toggleAdsbPolling() }
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Aircraft Match List from ADS-B feed
+        AircraftMatchList(
+            aircraftList = uiState.aircraftList,
+            matchedHex = uiState.solverResult?.matchedAircraft?.hex
+        )
+    }
+}
