@@ -55,4 +55,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: v1.0.${{ github.run_number }}
-        run: gh release create "$RELEASE_TAG" release-apk/*.apk --title "DopplerPlane $RELEASE_TAG" --generate-notes --target "$GITHUB_SHA"
+        run: gh release create "$RELEASE_TAG" release-apk/*.apk --title "DopplerPlane $RELEASE_TAG" --generate-notes --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
