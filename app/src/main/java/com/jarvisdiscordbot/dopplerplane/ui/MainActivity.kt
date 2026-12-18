@@ -2,6 +2,7 @@ package com.jarvisdiscordbot.dopplerplane.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -41,6 +42,11 @@ import com.jarvisdiscordbot.dopplerplane.ui.components.SpectrogramView
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.checkForLatestRelease()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +60,23 @@ class MainActivity : ComponentActivity() {
                     MainScreen(viewModel = viewModel)
                 }
             }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            val preferences = getSharedPreferences("dopplerplane_settings", MODE_PRIVATE)
+            if (!preferences.getBoolean("notification_permission_requested", false)) {
+                preferences.edit().putBoolean("notification_permission_requested", true).apply()
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.checkForLatestRelease()
+            }
+        } else {
+            viewModel.checkForLatestRelease()
         }
     }
 }
@@ -149,6 +172,7 @@ fun MainScreen(viewModel: MainViewModel) {
             onSeedLatChange = { viewModel.updateSeedLat(it) },
             onSeedLonChange = { viewModel.updateSeedLon(it) },
             onRadiusChange = { viewModel.updateSearchRadiusNm(it) },
+            onSaveSettingsClick = { viewModel.saveSettings() },
             onFetchAdsbClick = { viewModel.fetchAdsbOnce() },
             onTogglePollingClick = { viewModel.toggleAdsbPolling() }
         )

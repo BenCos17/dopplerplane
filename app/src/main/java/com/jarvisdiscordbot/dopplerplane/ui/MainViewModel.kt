@@ -1,15 +1,29 @@
 package com.jarvisdiscordbot.dopplerplane.ui
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jarvisdiscordbot.dopplerplane.audio.AudioEngine
 import com.jarvisdiscordbot.dopplerplane.audio.AudioSpectrogramFrame
 import com.jarvisdiscordbot.dopplerplane.audio.ObservedFrequencySample
 import com.jarvisdiscordbot.dopplerplane.data.AdsbRepository
 import com.jarvisdiscordbot.dopplerplane.data.Aircraft
+import com.jarvisdiscordbot.dopplerplane.data.GitHubRelease
+import com.jarvisdiscordbot.dopplerplane.data.GitHubReleaseRepository
 import com.jarvisdiscordbot.dopplerplane.physics.DopplerPositionSolver
 import com.jarvisdiscordbot.dopplerplane.physics.GeoPoint
 import com.jarvisdiscordbot.dopplerplane.physics.LocationSolverResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -18,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class UiState(
     val serverUrl: String = "http://10.0.2.2:8000/",
@@ -28,15 +43,18 @@ data class UiState(
     val isPollingAdsb: Boolean = false,
     val aircraftList: List<Aircraft> = emptyList(),
     val adsbStatusMessage: String = "Idle",
+    val settingsStatusMessage: String = "",
+    val releaseStatusMessage: String = "",
     val solverResult: LocationSolverResult? = null
 )
 
-class MainViewModel(
-    val adsbRepository: AdsbRepository = AdsbRepository(),
-    val audioEngine: AudioEngine = AudioEngine()
-) : ViewModel() {
+class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val _uiState = MutableStateFlow(UiState())
+    private val preferences = application.getSharedPreferences(PREFERENCES_NAME, 0)
+    private val adsbRepository = AdsbRepository()
+    private val audioEngine = AudioEngine()
+    private val releaseRepository = GitHubReleaseRepository()
+    private val _uiState = MutableStateFlow(loadSavedSettings())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     val spectrogramFrame: StateFlow<AudioSpectrogramFrame?> = audioEngine.spectrogramFrame
@@ -46,6 +64,7 @@ class MainViewModel(
     private var pollingJob: Job? = null
 
     init {
+        adsbRepository.updateBaseUrl(_uiState.value.serverUrl)
         // Collect observed audio samples to trigger solver updates
         viewModelScope.launch(Dispatchers.Default) {
             observedSamples.collect { samples ->
@@ -69,6 +88,121 @@ class MainViewModel(
 
     fun updateSearchRadiusNm(radius: String) {
         _uiState.value = _uiState.value.copy(searchRadiusNm = radius)
+    }
+
+    fun saveSettings() {
+        val state = _uiState.value
+        val latitude = state.seedLat.toDoubleOrNull()
+        val longitude = state.seedLon.toDoubleOrNull()
+        val radius = state.searchRadiusNm.toDoubleOrNull()
+        if (latitude == null || latitude !in -90.0..90.0 ||
+            longitude == null || longitude !in -180.0..180.0 ||
+            radius == null || !radius.isFinite() || radius <= 0.0
+        ) {
+            _uiState.value = state.copy(
+                settingsStatusMessage = "Enter valid coordinates and a radius greater than zero."
+            )
+            return
+        }
+
+        if (!adsbRepository.updateBaseUrl(state.serverUrl)) {
+            _uiState.value = state.copy(settingsStatusMessage = "Enter a valid server URL.")
+            return
+        }
+
+        preferences.edit()
+            .putString(KEY_SERVER_URL, state.serverUrl.trim())
+            .putString(KEY_SEED_LAT, state.seedLat)
+            .putString(KEY_SEED_LON, state.seedLon)
+            .putString(KEY_SEARCH_RADIUS, state.searchRadiusNm)
+            .apply()
+        _uiState.value = state.copy(settingsStatusMessage = "Endpoint and settings saved.")
+    }
+
+    fun checkForLatestRelease() {
+        viewModelScope.launch {
+            try {
+                val release = withContext(Dispatchers.IO) { releaseRepository.getLatestRelease() }
+                val previousTag = preferences.getString(KEY_LATEST_RELEASE, null)
+                when {
+                    previousTag == null -> {
+                        preferences.edit().putString(KEY_LATEST_RELEASE, release.tagName).apply()
+                        _uiState.value = _uiState.value.copy(releaseStatusMessage = "")
+                    }
+                    previousTag != release.tagName -> {
+                        val notified = postReleaseNotification(release)
+                        if (notified) {
+                            preferences.edit().putString(KEY_LATEST_RELEASE, release.tagName).apply()
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            releaseStatusMessage = if (notified) {
+                                "New release ${release.tagName} announced."
+                            } else {
+                                "New release ${release.tagName} is available; notifications are disabled."
+                            }
+                        )
+                    }
+                    else -> _uiState.value = _uiState.value.copy(releaseStatusMessage = "")
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    releaseStatusMessage = "Release check failed: ${error.message ?: "connection error"}"
+                )
+            }
+        }
+    }
+
+    private fun loadSavedSettings(): UiState = UiState(
+        serverUrl = preferences.getString(KEY_SERVER_URL, null) ?: UiState().serverUrl,
+        seedLat = preferences.getString(KEY_SEED_LAT, null) ?: UiState().seedLat,
+        seedLon = preferences.getString(KEY_SEED_LON, null) ?: UiState().seedLon,
+        searchRadiusNm = preferences.getString(KEY_SEARCH_RADIUS, null) ?: UiState().searchRadiusNm
+    )
+
+    private fun postReleaseNotification(release: GitHubRelease): Boolean {
+        val context = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            notificationManager.createNotificationChannel(
+                NotificationChannel(
+                    RELEASE_CHANNEL_ID,
+                    "App updates",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+        }
+
+        val openRelease = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(Intent.ACTION_VIEW, Uri.parse(release.pageUrl)),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, RELEASE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("DopplerPlane update available")
+            .setContentText("Release ${release.tagName} is available.")
+            .setContentIntent(openRelease)
+            .setAutoCancel(true)
+            .build()
+
+        return try {
+            NotificationManagerCompat.from(context).notify(RELEASE_NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun toggleAudioRecording() {
@@ -160,5 +294,16 @@ class MainViewModel(
         super.onCleared()
         audioEngine.stopRecording()
         stopAdsbPolling()
+    }
+
+    private companion object {
+        const val PREFERENCES_NAME = "dopplerplane_settings"
+        const val KEY_SERVER_URL = "server_url"
+        const val KEY_SEED_LAT = "seed_lat"
+        const val KEY_SEED_LON = "seed_lon"
+        const val KEY_SEARCH_RADIUS = "search_radius_nm"
+        const val KEY_LATEST_RELEASE = "latest_release_tag"
+        const val RELEASE_CHANNEL_ID = "app_updates"
+        const val RELEASE_NOTIFICATION_ID = 1001
     }
 }

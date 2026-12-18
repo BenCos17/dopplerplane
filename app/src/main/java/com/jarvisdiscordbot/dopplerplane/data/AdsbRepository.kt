@@ -14,17 +14,18 @@ class AdsbRepository(
     private var currentBaseUrl: String = sanitizeUrl(initialBaseUrl) ?: "http://10.0.2.2:8000/"
     private var apiService: AdsbApiService = createApiService(currentBaseUrl)
 
-    fun updateBaseUrl(newUrl: String) {
-        val sanitized = sanitizeUrl(newUrl) ?: return
+    fun updateBaseUrl(newUrl: String): Boolean {
+        val sanitized = sanitizeUrl(newUrl) ?: return false
         if (sanitized != currentBaseUrl) {
             try {
                 val newService = createApiService(sanitized)
                 apiService = newService
                 currentBaseUrl = sanitized
             } catch (_: Exception) {
-                // Ignore temporary invalid URL states while typing
+                return false
             }
         }
+        return true
     }
 
     fun getBaseUrl(): String = currentBaseUrl
