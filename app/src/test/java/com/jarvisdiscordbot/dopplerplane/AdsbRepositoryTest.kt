@@ -2,6 +2,8 @@ package com.jarvisdiscordbot.dopplerplane
 
 import com.jarvisdiscordbot.dopplerplane.data.AdsbRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AdsbRepositoryTest {
@@ -11,17 +13,17 @@ class AdsbRepositoryTest {
         val repo = AdsbRepository("http://10.0.2.2:8000/")
 
         // Partial keystrokes or empty input should not throw an exception
-        repo.updateBaseUrl("")
+        assertFalse(repo.updateBaseUrl(""))
         assertEquals("http://10.0.2.2:8000/", repo.getBaseUrl())
 
-        repo.updateBaseUrl("http://")
+        assertFalse(repo.updateBaseUrl("http://"))
         assertEquals("http://10.0.2.2:8000/", repo.getBaseUrl())
 
-        repo.updateBaseUrl("8000http:")
+        assertFalse(repo.updateBaseUrl("8000http:"))
         assertEquals("http://10.0.2.2:8000/", repo.getBaseUrl())
 
         // Valid localhost URL should map to 10.0.2.2 for Android emulator
-        repo.updateBaseUrl("http://localhost:8000")
+        assertTrue(repo.updateBaseUrl("http://localhost:8000"))
         assertEquals("http://10.0.2.2:8000/", repo.getBaseUrl())
     }
 }

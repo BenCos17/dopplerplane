@@ -27,6 +27,7 @@ fun ConfigPanel(
     onSeedLatChange: (String) -> Unit,
     onSeedLonChange: (String) -> Unit,
     onRadiusChange: (String) -> Unit,
+    onSaveSettingsClick: () -> Unit,
     onFetchAdsbClick: () -> Unit,
     onTogglePollingClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -86,6 +87,13 @@ fun ConfigPanel(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            Button(
+                onClick = onSaveSettingsClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save Endpoint & Settings")
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -113,6 +121,22 @@ fun ConfigPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
             )
+            if (uiState.settingsStatusMessage.isNotEmpty()) {
+                Text(
+                    text = uiState.settingsStatusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            if (uiState.releaseStatusMessage.isNotEmpty()) {
+                Text(
+                    text = "Updates: ${uiState.releaseStatusMessage}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
         }
     }
 }
