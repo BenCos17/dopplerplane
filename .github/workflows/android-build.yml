@@ -36,3 +36,23 @@ jobs:
         with:
           name: dopplerplane-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: dopplerplane-debug-apk
+          path: release-apk
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: v1.0.${{ github.run_number }}
+        run: gh release create "$RELEASE_TAG" release-apk/*.apk --title "DopplerPlane $RELEASE_TAG" --generate-notes --target "$GITHUB_SHA"
