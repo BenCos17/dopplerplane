@@ -1,13 +1,21 @@
 package com.jarvisdiscordbot.dopplerplane.ui
 
+import android.Manifest
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Criteria
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -38,6 +46,8 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class UiState(
     val serverUrl: String = "http://10.0.2.2:8000/",
@@ -49,6 +59,7 @@ data class UiState(
     val aircraftList: List<Aircraft> = emptyList(),
     val adsbStatusMessage: String = "Idle",
     val settingsStatusMessage: String = "",
+    val locationStatusMessage: String = "",
     val releaseStatusMessage: String = "",
     val solverResult: LocationSolverResult? = null
 )
@@ -108,6 +119,110 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSearchRadiusNm(radius: String) {
         _uiState.value = _uiState.value.copy(searchRadiusNm = radius)
+    }
+
+    fun setLocationStatus(message: String) {
+        _uiState.value = _uiState.value.copy(locationStatusMessage = message)
+    }
+
+    fun requestCurrentLocation() {
+        val context = getApplication<Application>()
+        val hasFineLocation = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarseLocation = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasFineLocation && !hasCoarseLocation) {
+            setLocationStatus("Location permission is required.")
+            return
+        }
+
+        val locationManager = context.getSystemService(LocationManager::class.java)
+        val criteria = Criteria().apply {
+            accuracy = if (hasFineLocation) Criteria.ACCURACY_FINE else Criteria.ACCURACY_COARSE
+        }
+        val provider = locationManager.getBestProvider(criteria, true)
+            ?: locationManager.getProviders(true).firstOrNull()
+        if (provider == null) {
+            setLocationStatus("No location provider is enabled.")
+            return
+        }
+
+        setLocationStatus("Getting current location...")
+        val handler = Handler(Looper.getMainLooper())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val cancellationSignal = CancellationSignal()
+            val requestActive = AtomicBoolean(true)
+            val timeout = Runnable {
+                if (requestActive.compareAndSet(true, false)) {
+                    cancellationSignal.cancel()
+                    setLocationStatus("Location request timed out. Check that location is enabled.")
+                }
+            }
+            handler.postDelayed(timeout, LOCATION_TIMEOUT_MS)
+            try {
+                locationManager.getCurrentLocation(
+                    provider,
+                    cancellationSignal,
+                    ContextCompat.getMainExecutor(context)
+                ) { location ->
+                    handler.removeCallbacks(timeout)
+                    if (requestActive.compareAndSet(true, false)) {
+                        applyCurrentLocation(location)
+                    }
+                }
+            } catch (error: SecurityException) {
+                handler.removeCallbacks(timeout)
+                requestActive.set(false)
+                setLocationStatus("Location permission was denied.")
+            } catch (error: IllegalArgumentException) {
+                handler.removeCallbacks(timeout)
+                requestActive.set(false)
+                setLocationStatus("Unable to use the selected location provider.")
+            }
+        } else {
+            lateinit var listener: LocationListener
+            val requestActive = AtomicBoolean(true)
+            val timeout = Runnable {
+                if (requestActive.compareAndSet(true, false)) {
+                    locationManager.removeUpdates(listener)
+                    setLocationStatus("Location request timed out. Check that location is enabled.")
+                }
+            }
+            listener = LocationListener { location ->
+                handler.removeCallbacks(timeout)
+                locationManager.removeUpdates(listener)
+                if (requestActive.compareAndSet(true, false)) {
+                    applyCurrentLocation(location)
+                }
+            }
+            try {
+                locationManager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+                handler.postDelayed(timeout, LOCATION_TIMEOUT_MS)
+            } catch (error: SecurityException) {
+                requestActive.set(false)
+                setLocationStatus("Location permission was denied.")
+            } catch (error: IllegalArgumentException) {
+                requestActive.set(false)
+                setLocationStatus("Unable to use the selected location provider.")
+            }
+        }
+    }
+
+    private fun applyCurrentLocation(location: Location?) {
+        if (location == null) {
+            setLocationStatus("Could not determine your location. Try again.")
+            return
+        }
+
+        _uiState.value = _uiState.value.copy(
+            seedLat = String.format(Locale.US, "%.6f", location.latitude),
+            seedLon = String.format(Locale.US, "%.6f", location.longitude),
+            locationStatusMessage = "Location found. Save settings to keep these coordinates."
+        )
     }
 
     fun saveSettings() {
@@ -326,6 +441,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val KEY_LATEST_RELEASE = "latest_release_tag"
         const val RELEASE_CHANNEL_ID = "app_updates"
         const val RELEASE_NOTIFICATION_ID = 1001
+        const val LOCATION_TIMEOUT_MS = 20_000L
     }
 
     private data class SolverSettings(

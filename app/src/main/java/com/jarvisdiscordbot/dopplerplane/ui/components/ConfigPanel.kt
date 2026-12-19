@@ -28,6 +28,7 @@ fun ConfigPanel(
     onSeedLonChange: (String) -> Unit,
     onRadiusChange: (String) -> Unit,
     onSaveSettingsClick: () -> Unit,
+    onUseCurrentLocationClick: () -> Unit,
     onFetchAdsbClick: () -> Unit,
     onTogglePollingClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -86,6 +87,21 @@ fun ConfigPanel(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = onUseCurrentLocationClick,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Use Current Location")
+            }
+            if (uiState.locationStatusMessage.isNotEmpty()) {
+                Text(
+                    text = uiState.locationStatusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
 
             Button(
                 onClick = onSaveSettingsClick,
