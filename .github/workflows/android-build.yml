@@ -106,12 +106,13 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           APP_VERSION_CODE: ${{ github.run_number }}
         run: |
+          test -n "$VERSION_NAME" || { echo "VERSION_NAME is not configured"; exit 1; }
           test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "ANDROID_KEYSTORE_PASSWORD is not configured"; exit 1; }
           test -n "$ANDROID_KEY_ALIAS" || { echo "ANDROID_KEY_ALIAS is not configured"; exit 1; }
           test -n "$ANDROID_KEY_PASSWORD" || { echo "ANDROID_KEY_PASSWORD is not configured"; exit 1; }
           ./gradlew app:assembleRelease \
             "-PappVersionCode=$APP_VERSION_CODE" \
-            "-PappVersionName=$APP_VERSION_NAME"
+            "-PappVersionName=$VERSION_NAME"
 
       - name: Create GitHub Release
         env:
