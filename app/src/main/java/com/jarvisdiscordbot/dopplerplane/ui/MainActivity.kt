@@ -123,6 +123,16 @@ fun MainScreen(
         }
     }
 
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions.values.any { it }) {
+            viewModel.requestCurrentLocation()
+        } else {
+            viewModel.setLocationStatus("Location permission was denied.")
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -206,6 +216,28 @@ fun MainScreen(
             onSeedLonChange = { viewModel.updateSeedLon(it) },
             onRadiusChange = { viewModel.updateSearchRadiusNm(it) },
             onSaveSettingsClick = { viewModel.saveSettings() },
+            onUseCurrentLocationClick = {
+                val hasLocationPermission =
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED ||
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        ) == PackageManager.PERMISSION_GRANTED
+
+                if (hasLocationPermission) {
+                    viewModel.requestCurrentLocation()
+                } else {
+                    locationPermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+            },
             onFetchAdsbClick = { viewModel.fetchAdsbOnce() },
             onTogglePollingClick = { viewModel.toggleAdsbPolling() }
         )
