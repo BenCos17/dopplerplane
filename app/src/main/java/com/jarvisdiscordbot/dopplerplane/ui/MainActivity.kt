@@ -10,18 +10,24 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -39,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.jarvisdiscordbot.dopplerplane.ui.components.AircraftMatchList
 import com.jarvisdiscordbot.dopplerplane.ui.components.ConfigPanel
@@ -112,6 +120,9 @@ fun MainScreen(
     val observedSamples by viewModel.observedSamples.collectAsState()
 
     val context = LocalContext.current
+    var isMenuExpanded by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var titleTapCount by remember { mutableStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -146,10 +157,44 @@ fun MainScreen(
             Text(
                 text = "DOPPLERPLANE",
                 style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable {
+                        titleTapCount += 1
+                        val easterEgg = when (titleTapCount % 15) {
+                            5 -> "May the Doppler be with you."
+                            10 -> "You found the flight recorder."
+                            0 -> "Birds aren't the only things on radar."
+                            else -> null
+                        }
+                        if (easterEgg != null) {
+                            Toast.makeText(context, easterEgg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
             )
-            OutlinedButton(onClick = { onDarkThemeToggle(!isDarkTheme) }) {
-                Text(if (isDarkTheme) "Light mode" else "Dark mode")
+            Box {
+                OutlinedButton(onClick = { isMenuExpanded = true }) {
+                    Text("Menu")
+                }
+                DropdownMenu(
+                    expanded = isMenuExpanded,
+                    onDismissRequest = { isMenuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Settings") },
+                        onClick = {
+                            isMenuExpanded = false
+                            showSettings = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isDarkTheme) "Light mode" else "Dark mode") },
+                        onClick = {
+                            isMenuExpanded = false
+                            onDarkThemeToggle(!isDarkTheme)
+                        }
+                    )
+                }
             }
         }
         Text(
@@ -208,46 +253,81 @@ fun MainScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Docker Server & Endpoint Configuration Panel
-        ConfigPanel(
-            uiState = uiState,
-            onServerUrlChange = { viewModel.updateServerUrl(it) },
-            onSeedLatChange = { viewModel.updateSeedLat(it) },
-            onSeedLonChange = { viewModel.updateSeedLon(it) },
-            onRadiusChange = { viewModel.updateSearchRadiusNm(it) },
-            onSaveSettingsClick = { viewModel.saveSettings() },
-            onUseCurrentLocationClick = {
-                val hasLocationPermission =
-                    ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.ACCESS_FINE_LOCATION
-                    ) == PackageManager.PERMISSION_GRANTED ||
-                        ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        ) == PackageManager.PERMISSION_GRANTED
-
-                if (hasLocationPermission) {
-                    viewModel.requestCurrentLocation()
-                } else {
-                    locationPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                    )
-                }
-            },
-            onFetchAdsbClick = { viewModel.fetchAdsbOnce() },
-            onTogglePollingClick = { viewModel.toggleAdsbPolling() }
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
         // Aircraft Match List from ADS-B feed
         AircraftMatchList(
             aircraftList = uiState.aircraftList,
             matchedHex = uiState.solverResult?.matchedAircraft?.hex
         )
+    }
+
+    if (showSettings) {
+        Dialog(
+            onDismissRequest = { showSettings = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 560.dp)
+                    .fillMaxHeight(0.9f),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = { showSettings = false }) {
+                            Text("Done")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    ConfigPanel(
+                        uiState = uiState,
+                        onServerUrlChange = { viewModel.updateServerUrl(it) },
+                        onSeedLatChange = { viewModel.updateSeedLat(it) },
+                        onSeedLonChange = { viewModel.updateSeedLon(it) },
+                        onRadiusChange = { viewModel.updateSearchRadiusNm(it) },
+                        onSaveSettingsClick = { viewModel.saveSettings() },
+                        onUseCurrentLocationClick = {
+                            val hasLocationPermission =
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.ACCESS_FINE_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED ||
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    ) == PackageManager.PERMISSION_GRANTED
+
+                            if (hasLocationPermission) {
+                                viewModel.requestCurrentLocation()
+                            } else {
+                                locationPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }
+                        },
+                        onFetchAdsbClick = { viewModel.fetchAdsbOnce() },
+                        onTogglePollingClick = { viewModel.toggleAdsbPolling() }
+                    )
+                }
+            }
+        }
     }
 }
