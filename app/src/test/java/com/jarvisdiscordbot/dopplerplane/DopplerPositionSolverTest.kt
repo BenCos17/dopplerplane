@@ -6,11 +6,46 @@ import com.jarvisdiscordbot.dopplerplane.physics.DopplerMath
 import com.jarvisdiscordbot.dopplerplane.physics.DopplerPositionSolver
 import com.jarvisdiscordbot.dopplerplane.physics.GeoPoint
 import com.jarvisdiscordbot.dopplerplane.physics.Point3D
+import com.jarvisdiscordbot.dopplerplane.physics.selectSolverSamples
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DopplerPositionSolverTest {
+
+    @Test
+    fun solverUsesAtMostSixtyRecentSamplesAcrossOneMinute() {
+        val samples = (0..1199).map { index ->
+            ObservedFrequencySample(
+                timestampMs = index * 100L,
+                peakFrequencyHz = 400.0,
+                peakMagnitude = 1000.0
+            )
+        }
+
+        val selected = selectSolverSamples(samples)
+
+        assertEquals(60, selected.size)
+        assertTrue(selected.first().timestampMs >= samples.last().timestampMs - 60_000L)
+        assertEquals(samples.last(), selected.last())
+    }
+
+    @Test
+    fun solverDropsOlderSamplesEvenWhenHistoryIsBelowLimit() {
+        val samples = (0..9).map { index ->
+            ObservedFrequencySample(
+                timestampMs = index * 10_000L,
+                peakFrequencyHz = 400.0,
+                peakMagnitude = 1000.0
+            )
+        }
+
+        val selected = selectSolverSamples(samples)
+
+        assertEquals(7, selected.size)
+        assertTrue(selected.first().timestampMs >= samples.last().timestampMs - 60_000L)
+    }
 
     @Test
     fun testSolverSyntheticTrajectoryConvergence() {

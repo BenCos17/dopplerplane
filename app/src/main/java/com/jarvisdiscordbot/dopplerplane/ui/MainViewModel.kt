@@ -25,11 +25,16 @@ import com.jarvisdiscordbot.dopplerplane.physics.GeoPoint
 import com.jarvisdiscordbot.dopplerplane.physics.LocationSolverResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,6 +53,7 @@ data class UiState(
     val solverResult: LocationSolverResult? = null
 )
 
+@OptIn(FlowPreview::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferences = application.getSharedPreferences(PREFERENCES_NAME, 0)
@@ -65,11 +71,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         adsbRepository.updateBaseUrl(_uiState.value.serverUrl)
-        // Collect observed audio samples to trigger solver updates
-        viewModelScope.launch(Dispatchers.Default) {
-            observedSamples.collect { samples ->
-                solvePositionIfPossible(samples, uiState.value.aircraftList)
+        viewModelScope.launch {
+            val solverSettings = uiState
+                .map { state ->
+                    SolverSettings(
+                        aircraftList = state.aircraftList,
+                        seedLat = state.seedLat,
+                        seedLon = state.seedLon,
+                        searchRadiusNm = state.searchRadiusNm
+                    )
+                }
+                .distinctUntilChanged()
+
+            combine(observedSamples, solverSettings) { samples, settings ->
+                samples to settings
             }
+                .sample(5_000)
+                .collect { (samples, settings) ->
+                    solvePositionIfPossible(samples, settings)
+                }
         }
     }
 
@@ -264,7 +284,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 aircraftList = list,
                 adsbStatusMessage = "Loaded ${list.size} aircraft"
             )
-            solvePositionIfPossible(observedSamples.value, list)
         }.onFailure { err ->
             _uiState.value = _uiState.value.copy(
                 adsbStatusMessage = "Error: ${err.message ?: "Failed to connect"}"
@@ -272,20 +291,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun solvePositionIfPossible(
+    private suspend fun solvePositionIfPossible(
         samples: List<ObservedFrequencySample>,
-        aircraft: List<Aircraft>
+        settings: SolverSettings
     ) {
-        val lat = uiState.value.seedLat.toDoubleOrNull() ?: return
-        val lon = uiState.value.seedLon.toDoubleOrNull() ?: return
-        val radius = uiState.value.searchRadiusNm.toDoubleOrNull() ?: 50.0
+        val lat = settings.seedLat.toDoubleOrNull() ?: return
+        val lon = settings.seedLon.toDoubleOrNull() ?: return
+        val radius = settings.searchRadiusNm.toDoubleOrNull() ?: 50.0
 
-        val solverResult = positionSolver.solvePosition(
-            seedCenter = GeoPoint(lat, lon, 0.0),
-            radiusNm = radius,
-            aircraftList = aircraft,
-            observedSamples = samples
-        )
+        val solverResult = withContext(Dispatchers.Default) {
+            positionSolver.solvePosition(
+                seedCenter = GeoPoint(lat, lon, 0.0),
+                radiusNm = radius,
+                aircraftList = settings.aircraftList,
+                observedSamples = samples
+            )
+        }
 
         _uiState.value = _uiState.value.copy(solverResult = solverResult)
     }
@@ -306,4 +327,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val RELEASE_CHANNEL_ID = "app_updates"
         const val RELEASE_NOTIFICATION_ID = 1001
     }
+
+    private data class SolverSettings(
+        val aircraftList: List<Aircraft>,
+        val seedLat: String,
+        val seedLon: String,
+        val searchRadiusNm: String
+    )
 }
