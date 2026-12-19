@@ -28,6 +28,7 @@ import com.jarvisdiscordbot.dopplerplane.data.AdsbRepository
 import com.jarvisdiscordbot.dopplerplane.data.Aircraft
 import com.jarvisdiscordbot.dopplerplane.data.GitHubRelease
 import com.jarvisdiscordbot.dopplerplane.data.GitHubReleaseRepository
+import com.jarvisdiscordbot.dopplerplane.data.isVersionNewer
 import com.jarvisdiscordbot.dopplerplane.physics.DopplerPositionSolver
 import com.jarvisdiscordbot.dopplerplane.physics.GeoPoint
 import com.jarvisdiscordbot.dopplerplane.physics.LocationSolverResult
@@ -258,9 +259,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val release = withContext(Dispatchers.IO) { releaseRepository.getLatestRelease() }
+                val context = getApplication<Application>()
+                val installedVersion = context.packageManager
+                    .getPackageInfo(context.packageName, 0)
+                    .versionName
+                    ?: throw IllegalStateException("Installed app version is unavailable.")
+                val updateAvailable = isVersionNewer(installedVersion, release.tagName)
                 val previousTag = preferences.getString(KEY_LATEST_RELEASE, null)
                 when {
-                    previousTag == null -> {
+                    !updateAvailable -> {
+                        NotificationManagerCompat.from(context).cancel(RELEASE_NOTIFICATION_ID)
                         preferences.edit().putString(KEY_LATEST_RELEASE, release.tagName).apply()
                         _uiState.value = _uiState.value.copy(releaseStatusMessage = "")
                     }
