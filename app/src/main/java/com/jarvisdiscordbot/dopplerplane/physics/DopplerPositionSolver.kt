@@ -33,7 +33,8 @@ class DopplerPositionSolver {
         aircraftList: List<Aircraft>,
         observedSamples: List<ObservedFrequencySample>
     ): LocationSolverResult? {
-        if (observedSamples.size < 5 || aircraftList.isEmpty()) {
+        val solverSamples = selectSolverSamples(observedSamples)
+        if (solverSamples.size < 5 || aircraftList.isEmpty()) {
             return null
         }
 
@@ -43,7 +44,7 @@ class DopplerPositionSolver {
         // Convert search radius from Nautical Miles to meters (1 NM = 1852 m)
         val radiusMeters = radiusNm * 1852.0
 
-        val referenceTimeMs = observedSamples.last().timestampMs
+        val referenceTimeMs = solverSamples.last().timestampMs
 
         var bestLocation: GeoPoint = seedCenter
         var bestAircraft: Aircraft? = null
@@ -68,7 +69,7 @@ class DopplerPositionSolver {
             val acCurrentEnu = DopplerMath.toLocalEnu(acOrigin, seedCenter)
 
             // Extrapolate aircraft position over sample history assuming steady flight vector
-            val samplePositions = observedSamples.map { sample ->
+            val samplePositions = solverSamples.map { sample ->
                 val dtSec = (sample.timestampMs - referenceTimeMs) / 1000.0
                 Point3D(
                     x = acCurrentEnu.x + vX * dtSec,
@@ -80,6 +81,7 @@ class DopplerPositionSolver {
             // Coarse Grid Search
             val stepSizeMeters = 2000.0 // 2 km grid step
             val gridRadius = radiusMeters.coerceAtMost(200_000.0)
+            val dopplerRatios = DoubleArray(samplePositions.size)
 
             var gridX = -gridRadius
             while (gridX <= gridRadius) {
@@ -90,16 +92,21 @@ class DopplerPositionSolver {
                         val recPos = Point3D(gridX, gridY, 0.0)
 
                         // Evaluate theoretical Doppler ratios for this receiver position
-                        val dopplerRatios = samplePositions.map { acPos ->
-                            DopplerMath.calculateDopplerRatio(acPos, vX, vY, recPos)
+                        for (i in samplePositions.indices) {
+                            dopplerRatios[i] = DopplerMath.calculateDopplerRatio(
+                                samplePositions[i],
+                                vX,
+                                vY,
+                                recPos
+                            )
                         }
 
                         // Solve optimal rest frequency f0 using least-squares:
                         // f0 = sum(f_obs * ratio) / sum(ratio^2)
                         var num = 0.0
                         var den = 0.0
-                        for (i in observedSamples.indices) {
-                            val fObs = observedSamples[i].peakFrequencyHz
+                        for (i in solverSamples.indices) {
+                            val fObs = solverSamples[i].peakFrequencyHz
                             val r = dopplerRatios[i]
                             num += fObs * r
                             den += r * r
@@ -108,13 +115,13 @@ class DopplerPositionSolver {
 
                         // Calculate RMSE
                         var sumSqError = 0.0
-                        for (i in observedSamples.indices) {
-                            val fObs = observedSamples[i].peakFrequencyHz
+                        for (i in solverSamples.indices) {
+                            val fObs = solverSamples[i].peakFrequencyHz
                             val fPred = f0 * dopplerRatios[i]
                             val err = fObs - fPred
                             sumSqError += err * err
                         }
-                        val rmse = sqrt(sumSqError / observedSamples.size)
+                        val rmse = sqrt(sumSqError / solverSamples.size)
 
                         if (rmse < bestRmse) {
                             bestRmse = rmse
@@ -123,6 +130,7 @@ class DopplerPositionSolver {
                             bestLocation = DopplerMath.fromLocalEnu(recPos, seedCenter)
                         }
                     }
+
                     gridY += stepSizeMeters
                 }
                 gridX += stepSizeMeters
@@ -147,3 +155,21 @@ class DopplerPositionSolver {
         )
     }
 }
+
+internal fun selectSolverSamples(
+    samples: List<ObservedFrequencySample>
+): List<ObservedFrequencySample> {
+    if (samples.isEmpty()) return samples
+
+    val cutoffMs = samples.last().timestampMs - SOLVER_WINDOW_MS
+    val recentSamples = samples.filter { it.timestampMs >= cutoffMs }
+    if (recentSamples.size <= MAX_SOLVER_SAMPLES) return recentSamples
+
+    val lastIndex = recentSamples.lastIndex
+    return List(MAX_SOLVER_SAMPLES) { index ->
+        recentSamples[index * lastIndex / (MAX_SOLVER_SAMPLES - 1)]
+    }
+}
+
+private const val MAX_SOLVER_SAMPLES = 60
+private const val SOLVER_WINDOW_MS = 60_000L
