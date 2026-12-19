@@ -1,6 +1,9 @@
 package com.jarvisdiscordbot.dopplerplane.data
 
-private val VERSION_PATTERN = Regex("^v?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?$")
+private val VERSION_PATTERN = Regex(
+    """^\s*(?:[A-Za-z][A-Za-z0-9 _-]*?[\s:_-]+)?v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+_][A-Za-z0-9.+_-]+|\s+\([^)]*\))?\s*$""",
+    RegexOption.IGNORE_CASE
+)
 
 internal fun isVersionNewer(installedVersion: String, releaseTag: String): Boolean {
     val installed = parseVersion(installedVersion)

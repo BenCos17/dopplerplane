@@ -26,4 +26,10 @@ class ReleaseVersionTest {
     fun missingPatchVersionIsTreatedAsZero() {
         assertTrue(isVersionNewer("1.0", "v1.0.1"))
     }
+
+    @Test
+    fun acceptsPrefixedAndSuffixedVersionNames() {
+        assertFalse(isVersionNewer("DopplerPlane v1.0.19 (19)", "v1.0.19"))
+        assertTrue(isVersionNewer("DopplerPlane-v1.0.18-debug", "v1.0.19"))
+    }
 }
