@@ -26,9 +26,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -51,13 +57,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val preferences = getSharedPreferences("dopplerplane_settings", MODE_PRIVATE)
         setContent {
-            MaterialTheme {
+            var isDarkTheme by remember {
+                mutableStateOf(preferences.getBoolean("dark_mode", false))
+            }
+
+            MaterialTheme(
+                colorScheme = if (isDarkTheme) darkColorScheme() else lightColorScheme()
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainScreen(viewModel = viewModel)
+                    MainScreen(
+                        viewModel = viewModel,
+                        isDarkTheme = isDarkTheme,
+                        onDarkThemeToggle = { enabled ->
+                            isDarkTheme = enabled
+                            preferences.edit().putBoolean("dark_mode", enabled).apply()
+                        }
+                    )
                 }
             }
         }
@@ -82,7 +102,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun MainScreen(viewModel: MainViewModel) {
+fun MainScreen(
+    viewModel: MainViewModel,
+    isDarkTheme: Boolean,
+    onDarkThemeToggle: (Boolean) -> Unit
+) {
     val uiState by viewModel.uiState.collectAsState()
     val spectrogramFrame by viewModel.spectrogramFrame.collectAsState()
     val observedSamples by viewModel.observedSamples.collectAsState()
@@ -105,10 +129,19 @@ fun MainScreen(viewModel: MainViewModel) {
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        Text(
-            text = "DOPPLERPLANE",
-            style = MaterialTheme.typography.headlineMedium
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "DOPPLERPLANE",
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(onClick = { onDarkThemeToggle(!isDarkTheme) }) {
+                Text(if (isDarkTheme) "Light mode" else "Dark mode")
+            }
+        }
         Text(
             text = "Acoustic Aircraft Doppler Geolocation",
             style = MaterialTheme.typography.bodySmall,
