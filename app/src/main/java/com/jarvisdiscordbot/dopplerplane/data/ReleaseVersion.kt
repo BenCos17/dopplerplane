@@ -1,13 +1,12 @@
 package com.jarvisdiscordbot.dopplerplane.data
 
-private val VERSION_PATTERN = Regex(
-    """^\s*(?:[A-Za-z][A-Za-z0-9 _-]*?[\s:_-]+)?v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+_][A-Za-z0-9.+_-]+|\s+\([^)]*\))?\s*$""",
-    RegexOption.IGNORE_CASE
-)
+private val INSTALLED_VERSION_PATTERN =
+    Regex("""(?<![\d.])v?(\d+(?:\.\d+){1,2})(?![\d.])""", RegexOption.IGNORE_CASE)
+private val RELEASE_TAG_PATTERN = Regex("""^v?(\d+)\.(\d+)\.(\d+)$""", RegexOption.IGNORE_CASE)
 
-internal fun isVersionNewer(installedVersion: String, releaseTag: String): Boolean {
-    val installed = parseVersion(installedVersion)
-    val release = parseVersion(releaseTag)
+internal fun isVersionNewer(installedVersion: String, releaseTag: String): Boolean? {
+    val installed = parseInstalledVersion(installedVersion) ?: return null
+    val release = parseReleaseTag(releaseTag) ?: return null
     for (index in installed.indices) {
         if (release[index] != installed[index]) {
             return release[index] > installed[index]
@@ -16,10 +15,13 @@ internal fun isVersionNewer(installedVersion: String, releaseTag: String): Boole
     return false
 }
 
-private fun parseVersion(version: String): List<Int> {
-    val match = VERSION_PATTERN.matchEntire(version)
-        ?: throw IllegalArgumentException("Unsupported version format: $version")
-    return (1..3).map { index ->
-        match.groups[index]?.value?.toIntOrNull() ?: 0
-    }
+private fun parseInstalledVersion(version: String): List<Int>? {
+    val versionNumber = INSTALLED_VERSION_PATTERN.find(version)?.groupValues?.get(1) ?: return null
+    val parts = versionNumber.split('.').map { it.toIntOrNull() ?: return null }
+    return (parts + listOf(0, 0)).take(3)
+}
+
+private fun parseReleaseTag(tag: String): List<Int>? {
+    val match = RELEASE_TAG_PATTERN.matchEntire(tag.trim()) ?: return null
+    return (1..3).map { index -> match.groupValues[index].toIntOrNull() ?: return null }
 }

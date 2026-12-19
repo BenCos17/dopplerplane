@@ -263,6 +263,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val context = getApplication<Application>()
                 val installedVersion = BuildConfig.VERSION_NAME
                 val updateAvailable = isVersionNewer(installedVersion, release.tagName)
+                if (updateAvailable == null) {
+                    _uiState.value = _uiState.value.copy(
+                        releaseStatusMessage = "Could not compare installed and latest release versions."
+                    )
+                    return@launch
+                }
                 val previousTag = preferences.getString(KEY_LATEST_RELEASE, null)
                 when {
                     !updateAvailable -> {
