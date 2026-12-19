@@ -21,6 +21,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.jarvisdiscordbot.dopplerplane.BuildConfig
 import com.jarvisdiscordbot.dopplerplane.audio.AudioEngine
 import com.jarvisdiscordbot.dopplerplane.audio.AudioSpectrogramFrame
 import com.jarvisdiscordbot.dopplerplane.audio.ObservedFrequencySample
@@ -260,10 +261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val release = withContext(Dispatchers.IO) { releaseRepository.getLatestRelease() }
                 val context = getApplication<Application>()
-                val installedVersion = context.packageManager
-                    .getPackageInfo(context.packageName, 0)
-                    .versionName
-                    ?: throw IllegalStateException("Installed app version is unavailable.")
+                val installedVersion = BuildConfig.VERSION_NAME
                 val updateAvailable = isVersionNewer(installedVersion, release.tagName)
                 val previousTag = preferences.getString(KEY_LATEST_RELEASE, null)
                 when {
